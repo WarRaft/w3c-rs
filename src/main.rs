@@ -35,16 +35,21 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["--list", path, rest @ ..] if rest.len() <= 1 => {
             read(path, rest.first().copied()).map(|(_, file)| {
-                // The local rotation only in the layout that has it.
-                let count = if file.layout == Layout::Local { 13 } else { 10 };
+                // The fields the file has (its layout's, its version's).
+                let indices = w3c_rs::field_indices(file.layout, file.version);
                 let fields = Camera::new("", 0.0, 0.0).fields();
-                let names: Vec<&str> = fields[..count].iter().map(|(n, _)| *n).collect();
+                let mut names: Vec<&str> = indices.iter().map(|i| fields[*i].0).collect();
+                let v3 = file.version >= 3;
+                if v3 {
+                    names.push("free");
+                }
                 println!("name\t{}", names.join("\t"));
                 for c in &file.cameras {
-                    let values: Vec<String> = c.fields()[..count]
-                        .iter()
-                        .map(|(_, v)| v.to_string())
-                        .collect();
+                    let f = c.fields();
+                    let mut values: Vec<String> = indices.iter().map(|i| f[*i].1.to_string()).collect();
+                    if v3 {
+                        values.push(c.free.to_string());
+                    }
                     println!("{}\t{}", c.name, values.join("\t"));
                 }
             })

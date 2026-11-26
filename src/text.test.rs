@@ -47,14 +47,14 @@ fn left_out_fields_take_the_defaults() {
 
 #[test]
 fn errors_point_at_the_field() {
-    let text = "[w3c]\nversion=3\nkind=x\n[A]\ntarget_x=abc\nnope=1\nlocal_yaw=2\nroll=1\nroll=2\n";
+    let text = "[w3c]\nversion=4\nkind=x\n[A]\ntarget_x=abc\nnope=1\nlocal_yaw=2\nroll=1\nroll=2\n";
     let errors = from_text(text, Layout::Classic).errors;
     let got: Vec<(usize, &str)> = errors
         .iter()
         .map(|e| (e.line, e.message.as_str()))
         .collect();
     assert_eq!(got.len(), 6, "{got:?}");
-    assert_eq!(got[0], (2, "the version is 0, the only one there is"));
+    assert_eq!(got[0], (2, "the version is 0, or 3 (Reforged 2.0)"));
     assert_eq!(got[1], (3, "[w3c] has only `version`"));
     assert_eq!(got[2], (5, "`target_x` is a number"));
     assert!(got[3].1.starts_with("no field `nope`"));

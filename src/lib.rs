@@ -29,8 +29,12 @@ pub mod text;
 use parser_rs::bin::{Reader, Writer};
 pub use parser_rs::{BinError, BinResult};
 
-/// The format version this crate reads and writes: the only one there is.
+/// The format version a new file has: up to 1.36's.
 pub const VERSION: u32 = 0;
+
+/// The versions read and written: 0, and Reforged 2.0's 3 (a camera's
+/// depth of field, absolute height and whether it's free).
+pub const VERSIONS: [u32; 2] = [0, 3];
 
 /// Which fields a camera has: since 1.31 a local pitch, yaw and roll too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -91,14 +95,21 @@ pub struct Camera {
     pub local_pitch: f32,
     pub local_yaw: f32,
     pub local_roll: f32,
+    /// Version 3 (Reforged 2.0): depth of field's distance and scale, the
+    /// target's absolute height; 0 and not written before.
+    pub depth_of_field: f32,
+    pub depth_of_field_scale: f32,
+    pub absolute_z: f32,
     /// `Camera 001`: the script names it `gg_cam_Camera_001`.
     pub name: String,
+    /// Version 3: a free camera (1), after its name.
+    pub free: u32,
 }
 
 impl Camera {
-    /// The numbers, in file order, with their names; the local rotation
-    /// last.
-    pub fn fields(&self) -> [(&'static str, f32); 13] {
+    /// The numbers, in file order, with their names: the local rotation,
+    /// then version 3's.
+    pub fn fields(&self) -> [(&'static str, f32); 16] {
         [
             ("target_x", self.target_x),
             ("target_y", self.target_y),
@@ -113,6 +124,9 @@ impl Camera {
             ("local_pitch", self.local_pitch),
             ("local_yaw", self.local_yaw),
             ("local_roll", self.local_roll),
+            ("depth_of_field", self.depth_of_field),
+            ("depth_of_field_scale", self.depth_of_field_scale),
+            ("absolute_z", self.absolute_z),
         ]
     }
 
@@ -132,6 +146,9 @@ impl Camera {
             "local_pitch" => &mut self.local_pitch,
             "local_yaw" => &mut self.local_yaw,
             "local_roll" => &mut self.local_roll,
+            "depth_of_field" => &mut self.depth_of_field,
+            "depth_of_field_scale" => &mut self.depth_of_field_scale,
+            "absolute_z" => &mut self.absolute_z,
             _ => return None,
         })
     }
@@ -153,7 +170,11 @@ impl Camera {
             local_pitch: 0.0,
             local_yaw: 0.0,
             local_roll: 0.0,
+            depth_of_field: 0.0,
+            depth_of_field_scale: 0.0,
+            absolute_z: 0.0,
             name: name.into(),
+            free: 0,
         }
     }
 }
@@ -163,6 +184,7 @@ impl Camera {
 impl PartialEq for Camera {
     fn eq(&self, other: &Camera) -> bool {
         self.name == other.name
+            && self.free == other.free
             && self
                 .fields()
                 .iter()
@@ -171,10 +193,24 @@ impl PartialEq for Camera {
     }
 }
 
+/// Which of [`Camera::fields`] a file of `layout` and `version` has, in
+/// its order: the ten every one has, the local rotation (1.31 on), version
+/// 3's three.
+pub fn field_indices(layout: Layout, version: u32) -> Vec<usize> {
+    let mut out: Vec<usize> = (0..10).collect();
+    if layout == Layout::Local {
+        out.extend(10..13);
+    }
+    if version >= 3 {
+        out.extend(13..16);
+    }
+    out
+}
+
 /// A whole `war3map.w3c`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cameras {
-    /// Always [`VERSION`].
+    /// One of [`VERSIONS`].
     pub version: u32,
     pub layout: Layout,
     pub cameras: Vec<Camera>,
@@ -192,7 +228,7 @@ impl Cameras {
     /// The file's bytes, in its layout.
     pub fn to_bytes(&self) -> BinResult<Vec<u8>> {
         let mut w = Writer::new();
-        if self.version != VERSION {
+        if !VERSIONS.contains(&self.version) {
             return Err(BinError::new(
                 0,
                 format!("unknown w3c version {}", self.version),
@@ -200,13 +236,16 @@ impl Cameras {
         }
         w.u32(self.version);
         w.count(self.cameras.len())?;
+        let indices = field_indices(self.layout, self.version);
         for c in &self.cameras {
             let fields = c.fields();
-            let count = if self.layout == Layout::Local { 13 } else { 10 };
-            for (_, v) in &fields[..count] {
-                w.f32(*v);
+            for i in &indices {
+                w.f32(fields[*i].1);
             }
             w.cstr(&c.name)?;
+            if self.version >= 3 {
+                w.u32(c.free);
+            }
         }
         Ok(w.into_bytes())
     }
@@ -221,33 +260,20 @@ const MIN_CAMERA: usize = 10 * 4 + 1;
 pub fn parse(bytes: &[u8], layout: Layout) -> BinResult<Cameras> {
     let mut r = Reader::new(bytes);
     let version = r.u32()?;
-    if version != VERSION {
-        return Err(BinError::new(0, format!("unknown w3c version {version}")));
+    if !VERSIONS.contains(&version) {
+        return Err(BinError::new(0, format!("unknown w3c version {version} (0 and 3 are known)")));
     }
+    let names = Camera::new("", 0.0, 0.0).fields().map(|(n, _)| n);
+    let indices = field_indices(layout, version);
     let cameras = r.list(MIN_CAMERA, |r| {
         let mut c = Camera::new(String::new(), 0.0, 0.0);
-        for v in [
-            &mut c.target_x,
-            &mut c.target_y,
-            &mut c.z_offset,
-            &mut c.rotation,
-            &mut c.angle_of_attack,
-            &mut c.distance,
-            &mut c.roll,
-            &mut c.field_of_view,
-            &mut c.far_z,
-            &mut c.near_z,
-        ] {
-            *v = r.f32()?;
-        }
-        if layout == Layout::Local {
-            c.local_pitch = r.f32()?;
-            c.local_yaw = r.f32()?;
-            c.local_roll = r.f32()?;
-        } else {
-            (c.local_pitch, c.local_yaw, c.local_roll) = (0.0, 0.0, 0.0);
+        for i in &indices {
+            *c.field_mut(names[*i]).expect("a field") = r.f32()?;
         }
         c.name = r.cstr()?;
+        if version >= 3 {
+            c.free = r.u32()?;
+        }
         Ok(c)
     })?;
     r.finish()?;

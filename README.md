@@ -17,7 +17,7 @@ a NUL.
 
 | type   | field                                   |
 |--------|-----------------------------------------|
-| int    | format version: 0                       |
+| int    | format version: 0, or 3 (Reforged 2.0)  |
 | int    | number of cameras, `n`                  |
 |        | `n` times:                              |
 | float  | target X                                |
@@ -35,9 +35,17 @@ a NUL.
 | float  | local yaw                               |
 | float  | local roll                              |
 |        | end if                                  |
+|        | if the version is 3:                    |
+| float  | depth of field: distance                |
+| float  | depth of field: scale                   |
+| float  | the target's absolute height            |
+|        | end if                                  |
 | string | name                                    |
+| int    | (version 3) a free camera: 1            |
 
-The version is 0 in every game, so **the file doesn't say its layout**.
+The version is 0 in every game up to 1.36 (3 from Reforged 2.0, as
+HiveWE reads it: Castle Revival's two cameras read and write back), so
+**the file doesn't say its layout**.
 Which game a map is for is in its `war3map.w3i`: the first four bytes are
 that file's format version, 18 for Reign of Chaos, 25 for The Frozen
 Throne, 28 for 1.31, 31 for 1.32. 28 and later means the local rotation
@@ -97,7 +105,8 @@ near_z=100
 
 - The text doesn't say its layout any more than the file does: it's read
   in the layout the caller gives, and `local_pitch`, `local_yaw`,
-  `local_roll` are only in the newer one.
+  `local_roll` are only in the newer one; `depth_of_field`,
+  `depth_of_field_scale`, `absolute_z` and `free` only in version 3.
 - Numbers are the shortest decimal that reads back as the same `f32`
   (`-0` stays negative), so the text gives back the exact bytes (the
   corpus test checks it).
@@ -106,7 +115,7 @@ near_z=100
   such a file has no text form.
 - Errors (`from_text`'s `errors`, with line and column): an unknown or
   repeated field, a value that isn't a number, a field the layout doesn't
-  have, a version other than 0, anything before `[w3c]`.
+  have, a version other than 0 and 3, anything before `[w3c]`.
 
 ## CLI
 

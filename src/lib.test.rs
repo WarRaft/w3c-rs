@@ -93,7 +93,7 @@ fn errors_have_offsets() {
     bytes[0] = 7;
     assert_eq!(
         parse(&bytes, Layout::Classic).unwrap_err().to_string(),
-        "unknown w3c version 7 (at byte 0x0)"
+        "unknown w3c version 7 (0 and 3 are known) (at byte 0x0)"
     );
     let bytes = file(Layout::Classic);
     assert!(parse(&bytes[..bytes.len() - 3], Layout::Classic).is_err());
@@ -167,4 +167,23 @@ fn corpus() {
     }
     assert!(checked > 0, "no war3map.w3c under {dir}");
     eprintln!("{checked} files, {cameras} cameras");
+}
+
+#[test]
+fn version_3_a_cameras_depth_of_field_and_free() {
+    let mut file = Cameras::new(Layout::Local);
+    file.version = 3;
+    let mut c = Camera::new("Gate", 64.0, -64.0);
+    (c.depth_of_field, c.depth_of_field_scale, c.absolute_z, c.free) = (900.0, 1.5, 128.0, 1);
+    file.cameras.push(c);
+    let bytes = file.to_bytes().unwrap();
+    assert_eq!(bytes.len(), 8 + 16 * 4 + 5 + 4);
+    assert_eq!(parse(&bytes, Layout::Local).unwrap(), file);
+    let text = crate::text::to_text(&file).unwrap();
+    assert!(text.contains("depth_of_field=900\n") && text.ends_with("free=1\n"), "{text}");
+    assert_eq!(crate::text::from_text(&text, Layout::Local).file.unwrap().to_bytes().unwrap(), bytes);
+    // Version 0 has none of them.
+    let errors = crate::text::from_text(&text.replace("version=3", "version=0"), Layout::Local).errors;
+    assert_eq!(errors.len(), 4, "{errors:?}");
+    assert!(errors.iter().all(|e| e.message.contains("version 3 (Reforged 2.0)")), "{errors:?}");
 }
