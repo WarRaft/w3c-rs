@@ -69,7 +69,7 @@ pub struct Parsed {
 
 /// Reads the text form back, in `layout`.
 pub fn from_text(text: &str, layout: Layout) -> Parsed {
-    from_bni(&bni_rs::parse(text), layout)
+    from_bni(&bni_rs::parse_text(text), layout)
 }
 
 /// [`from_text`] of a document already parsed. Its BNI errors come first.
